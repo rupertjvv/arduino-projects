@@ -1,32 +1,37 @@
 #!/usr/bin/env python3
 """
-mic_calibrate.py - work out the map() bounds for the 8x8 audio visualiser.
+mic_calibrate.py - Works out the map() bounds for the 8x8 audio visualiser.
 
-The visualiser turns microphone amplitude into a column height with
-
-    int newVolumeLevel = map(peakToPeak, 0, 300, 0, 8);
-
-and that 300 is marked "TWEAK THIS" in the sketch because the right value
+The visualiser turns the mic's peak to peak spread into a column height with
+map(peakToPeak, 0, 300, 0, 8), and that 300 is marked "TWEAK THIS" because it
 depends on the microphone module, its gain trimmer, the supply rail and how
-far away you are. Guessing it means the display either sits at full scale or
-barely lifts off the floor.
-
-This reads the stream from the mic-level-serial sketch, reproduces on the host
-exactly what the visualiser does on the board (peak to peak over a 50 ms
-window), and reports the bounds that actually suit your bench.
+far away the sound is. This reads the mic-level-serial stream, takes the same
+50 ms peak to peak windows on the host and prints the bounds to paste back.
 
     ./mic_calibrate.py --port /dev/cu.usbmodem1101          live, with meter
     ./mic_calibrate.py --port /dev/cu.usbmodem1101 --record quiet.csv
     ./mic_calibrate.py --replay quiet.csv                   analyse a capture
 
-Live capture needs pyserial. Replay does not, and neither does anything in
-here that a test touches.
+Live capture needs pyserial. Replay does not, and neither does anything a
+test touches.
 
-Note on sample rate: mic-level-serial delays 10 ms per reading, but each line
-is about five characters and 9600 baud only carries a character every ~1 ms,
-so the real period lands nearer 15 ms. That is measured rather than assumed
-whenever timestamps are available, and it is the reason the visualiser samples
-on the board instead of streaming readings to a host.
+mic-level-serial delays 10 ms per reading, but each line is about five
+characters and 9600 baud only carries a character every ~1 ms, so the real
+period lands nearer 15 ms. It is measured from the timestamps whenever a
+capture has them.
+
+It has these parts:
+ - parse_line() and parse_capture() read a saved capture
+ - measure_sample_period() works out the real time between readings
+ - peak_to_peak_windows() reduces the readings to one spread per window
+ - median() and percentile() are the statistics behind the bounds
+ - recommend() picks the floor and ceiling
+ - level_for() and bar() turn a spread into a column height or a meter
+ - read_serial() captures from the board
+ - report() and histogram() print the result
+ - main() is the command line wrapper
+
+Author: Rupert
 """
 
 import argparse
@@ -47,14 +52,8 @@ ADC_MAX = 1023
 Sample = collections.namedtuple("Sample", "t_ms value")
 
 
+# Rupert - Created function, turns one capture line into a Sample, or None if it is not a reading
 def parse_line(line, index, sample_period_ms):
-    """
-    Turn one line of a capture into a Sample, or None if it is not a reading.
-
-    Accepts both "t_ms,value" as written by --record and the bare "value" that
-    the Arduino serial monitor produces, in which case the timestamp is
-    synthesised from the assumed sample period.
-    """
     line = line.strip()
     if not line:
         return None
@@ -66,14 +65,15 @@ def parse_line(line, index, sample_period_ms):
         except ValueError:
             return None
 
+    # a bare value from the serial monitor gets its time from the assumed period
     try:
         return Sample(index * sample_period_ms, int(line))
     except ValueError:
         return None
 
 
+# Rupert - Created function, parses every line of a capture and skips anything unreadable
 def parse_capture(lines, sample_period_ms=15.0):
-    """Parse an iterable of lines, skipping anything unreadable."""
     samples = []
     for line in lines:
         sample = parse_line(line, len(samples), sample_period_ms)
@@ -82,24 +82,16 @@ def parse_capture(lines, sample_period_ms=15.0):
     return samples
 
 
+# Rupert - Created function, median gap between readings in ms, or None with fewer than two
 def measure_sample_period(samples):
-    """Median gap between readings, in ms. None if there is nothing to measure."""
     if len(samples) < 2:
         return None
     gaps = sorted(b.t_ms - a.t_ms for a, b in zip(samples, samples[1:]))
     return median(gaps)
 
 
+# Rupert - Created function, one peak to peak spread per window, like the sketch's sampling loop
 def peak_to_peak_windows(samples, window_ms=WINDOW_MS):
-    """
-    Collapse samples into one peak-to-peak figure per window.
-
-    This is the host side copy of the sketch's inner loop: track the running
-    minimum and maximum for the length of the window and keep the difference.
-    A single reading of an audio signal is close to meaningless because it
-    catches the waveform at an arbitrary point in its cycle; the peak to peak
-    spread over a window is stable enough to drive a display.
-    """
     if not samples:
         return []
 
@@ -120,6 +112,7 @@ def peak_to_peak_windows(samples, window_ms=WINDOW_MS):
     return windows
 
 
+# Rupert - Created function, median of a list of numbers
 def median(values):
     if not values:
         raise ValueError("median of no values")
@@ -130,8 +123,8 @@ def median(values):
     return (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
+# Rupert - Created function, linearly interpolated percentile with pct from 0 to 100
 def percentile(values, pct):
-    """Linearly interpolated percentile. pct is 0 to 100."""
     if not values:
         raise ValueError("percentile of no values")
     if not 0 <= pct <= 100:
@@ -148,22 +141,16 @@ def percentile(values, pct):
     return ordered[low] * (1.0 - weight) + ordered[high] * weight
 
 
+# Rupert - Created function, suggests map() bounds from the spread of the windows
 def recommend(windows):
-    """
-    Suggest map() bounds from a capture.
-
-    The floor is the 5th percentile: the quiet baseline of the room and the
-    module's own noise. Mapping from 0 rather than from this is why a display
-    can refuse to go fully dark in a quiet room.
-
-    The ceiling is the 95th percentile rather than the maximum, so that a
-    single door slam does not set the scale for everything else. A handful of
-    peaks above it get clipped by constrain(), which is the intended behaviour.
-    """
     if not windows:
         raise ValueError("no windows to analyse")
 
+    # the 5th percentile is the room and the module's own noise, so mapping
+    # from it rather than 0 lets the display go dark when it is quiet
     floor = percentile(windows, 5)
+    # the 95th rather than the max, so one loud spike does not set the scale.
+    # constrain() in the sketch clips the few windows above it
     ceiling = percentile(windows, 95)
 
     # Keep the range usable even if the capture is nearly silent throughout.
@@ -182,24 +169,24 @@ def recommend(windows):
     }
 
 
+# Rupert - Created function, the column height the sketch would show with these bounds
 def level_for(pp, floor, ceiling, rows=MATRIX_ROWS):
-    """The column height the sketch would show, given these bounds."""
     if ceiling <= floor:
         raise ValueError("ceiling must be above floor")
     scaled = (pp - floor) * rows // (ceiling - floor)
     return int(max(0, min(rows, scaled)))
 
 
+# Rupert - Created function, a one line meter for the live display
 def bar(pp, ceiling, width=40):
-    """A one line meter for the live display."""
     if ceiling <= 0:
         return ""
     filled = int(min(1.0, pp / float(ceiling)) * width)
     return "#" * filled + "-" * (width - filled)
 
 
+# Rupert - Created function, streams from the board with a live meter until the time is up
 def read_serial(port, baud, seconds, record=None, quiet=False):
-    """Stream from the board, printing a meter, until the time is up."""
     try:
         import serial  # pyserial, only needed for live capture
     except ImportError:
@@ -252,6 +239,7 @@ def read_serial(port, baud, seconds, record=None, quiet=False):
     return samples
 
 
+# Rupert - Created function, prints the capture's figures and the suggested map() line
 def report(samples, window_ms=WINDOW_MS):
     period = measure_sample_period(samples)
     windows = peak_to_peak_windows(samples, window_ms)
@@ -287,8 +275,8 @@ def report(samples, window_ms=WINDOW_MS):
     histogram(windows, stats)
 
 
+# Rupert - Created function, shows how the capture spreads across the eight matrix rows
 def histogram(windows, stats):
-    """Show how the capture spreads across the eight matrix rows."""
     floor, ceiling = stats["floor"], stats["ceiling"]
     counts = [0] * (MATRIX_ROWS + 1)
     for pp in windows:
@@ -302,6 +290,7 @@ def histogram(windows, stats):
         print("  %d  %-40s %5d" % (level, "#" * width, counts[level]))
 
 
+# Rupert - Created function, command line options for a live capture or a replay
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Work out map() bounds for the 8x8 audio visualiser.")

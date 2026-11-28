@@ -1,10 +1,21 @@
 """
-Tests for mic_calibrate.
+test_mic_calibrate.py - Tests for the mic_calibrate tool.
 
-Everything here works on synthetic readings, so the suite runs with no board
-plugged in and no pyserial installed:
+Every test runs on synthetic readings, so the suite needs no board and no
+pyserial:
 
     python -m unittest discover -s tools
+
+It checks:
+ - parsing timestamped and bare lines, and skipping junk
+ - measuring the sample period from the timestamps
+ - splitting readings into 50 ms peak to peak windows
+ - the median and percentile helpers
+ - the recommended floor and ceiling
+ - mapping a spread to a column height
+ - the live meter
+
+Author: Rupert
 """
 
 import math
@@ -13,16 +24,10 @@ import unittest
 import mic_calibrate as mc
 
 
+# Rupert - Created function, readings like a mic module on a 2.5 V bias, sampled as slowly as the stream
 def sine_capture(amplitude, seconds=2.0, period_ms=15.0, freq_hz=440.0,
                  offset=512):
-    """
-    Readings that look like a mic module on a 2.5 V bias sampled slowly.
-
-    The sample period is far below the Nyquist rate for an audio tone, which
-    is exactly the situation the sketch is in. That is fine here: the point of
-    peak to peak sampling is that it recovers amplitude without resolving the
-    waveform.
-    """
+    # 15 ms is far too slow to resolve a 440 Hz tone, but peak to peak only needs the amplitude
     samples = []
     t_ms = 0.0
     while t_ms < seconds * 1000.0:
