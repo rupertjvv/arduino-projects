@@ -1,83 +1,84 @@
-// Pin definitions
+/*
+ * audio-visualiser-8x8.ino - Scrolling sound level meter on an 8x8 LED matrix.
+ *
+ * Reads the microphone on A0 as a peak to peak spread over 50 ms, turns that
+ * into a column height and scrolls the columns right to left. The matrix is
+ * multiplexed one column at a time, so only 16 pins drive all 64 LEDs:
+ *  - setup()
+ *  - loop()
+ *
+ * Author: Rupert
+ */
+
 // The 8 Row Pins (Anodes) connected via 1k resistors
 // Matrix Pins: 9, 14, 8, 12, 1, 7, 2, 5
-int rowPins[8] = {2, 3, 4, 5, 6, 7, 8, 9}; 
+int rowPins[8] = {2, 3, 4, 5, 6, 7, 8, 9};
 
 // The 8 Column Pins (Cathodes) connected directly with jumper wires
 // Matrix Pins: 13, 3, 4, 10, 6, 11, 15, 16
-int colPins[8] = {10, 11, 12, 13, A1, A2, A3, A4}; 
+int colPins[8] = {10, 11, 12, 13, A1, A2, A3, A4};
 
-// Array to store the height of each of the 8 columns for the scrolling effect
+// Height of each of the 8 columns, shifted left every frame to scroll
 int colHeights[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 
+// Rupert - Created function, sets every pin as an output with all LEDs off
 void setup() {
-  // Initialize all row and column pins as outputs
   for (int i = 0; i < 8; i++) {
     pinMode(rowPins[i], OUTPUT);
     pinMode(colPins[i], OUTPUT);
-    
-    // Turn all rows OFF (LOW)
+
+    // rows off are LOW, columns off are HIGH (common cathode)
     digitalWrite(rowPins[i], LOW);
-    
-    // Turn all columns OFF (HIGH for common cathode logic)
-    digitalWrite(colPins[i], HIGH); 
+    digitalWrite(colPins[i], HIGH);
   }
 }
 
+// Rupert - Created function, samples the mic for one window then draws a few frames
 void loop() {
- // Replace your sampling block with this:
-int maxVal = 0;
-int minVal = 1024;
-unsigned long startTime = millis();
+  // track min and max over 50ms, a single read lands anywhere in the waveform
+  int maxVal = 0;
+  int minVal = 1024;
+  unsigned long startTime = millis();
 
-// Sample for 50ms instead of just 20 rapid reads
-while (millis() - startTime < 50) {
-  int val = analogRead(A0);
-  if (val > maxVal) maxVal = val;
-  if (val < minVal) minVal = val;
-}
-  
-  // Calculate amplitude (the volume)
+  while (millis() - startTime < 50) {
+    int val = analogRead(A0);
+    if (val > maxVal) maxVal = val;
+    if (val < minVal) minVal = val;
+  }
+
   int peakToPeak = maxVal - minVal;
-  
-  // Map the volume to a value between 0 and 8 (the 8 rows)
-  // TWEAK THIS: Change '300' if the matrix is too sensitive or not sensitive enough!
-  int newVolumeLevel = map(peakToPeak, 0, 300, 0, 8); 
 
-  // Constrain the value just in case a loud noise spikes it above 8
+  // TWEAK THIS: 300 suits my mic at normal volume, tools/mic_calibrate.py measures it for another one
+  int newVolumeLevel = map(peakToPeak, 0, 300, 0, 8);
+
+  // a loud noise can map above 8
   newVolumeLevel = constrain(newVolumeLevel, 0, 8);
 
-  // 2. Shift the old column heights to the left to create the scrolling effect
+  // shift the old columns left and put the new level on the right
   for (int i = 0; i < 7; i++) {
     colHeights[i] = colHeights[i + 1];
   }
-  
-  // 3. Put the new volume level in the right-most column
   colHeights[7] = newVolumeLevel;
 
-  // 4. Multiplex the display (draw the frame)
-  // We run this inner drawing loop a few times to slow down the scrolling speed.
-  // Increase the '5' if it scrolls too fast, decrease it if it is too slow.
-  for (int frames = 0; frames < 5; frames++) { 
+  // drawing the frame 5 times sets the scroll speed, more is slower
+  for (int frames = 0; frames < 5; frames++) {
     for (int c = 0; c < 8; c++) {
-      
-      // Turn the current column ON (LOW means current can sink into this pin)
-      digitalWrite(colPins[c], LOW); 
 
-      // Turn the necessary rows ON based on the height stored for this column
+      // LOW lets this column sink current
+      digitalWrite(colPins[c], LOW);
+
       for (int r = 0; r < 8; r++) {
         if (r < colHeights[c]) {
-          digitalWrite(rowPins[r], HIGH); // Turn row ON
+          digitalWrite(rowPins[r], HIGH);
         } else {
-          digitalWrite(rowPins[r], LOW);  // Turn row OFF
+          digitalWrite(rowPins[r], LOW);
         }
       }
 
-      // Leave the LEDs on for 1 millisecond so the human eye registers them
-      delay(1); 
-      
-      // Turn the current column OFF before moving to the next one
-      digitalWrite(colPins[c], HIGH); 
+      // 1ms per column is fast enough for persistence of vision
+      delay(1);
+
+      digitalWrite(colPins[c], HIGH);
     }
   }
 }

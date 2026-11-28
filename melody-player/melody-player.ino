@@ -1,4 +1,15 @@
-// Define note frequencies (Hz)
+/*
+ * melody-player.ino - Plays a short melody on a piezo buzzer at startup.
+ *
+ * Notes are frequencies in Hz and durations are musical fractions, so 4 is a
+ * quarter note and 2 a half note:
+ *  - setup()
+ *  - loop()
+ *
+ * Author: Rupert
+ */
+
+// Note frequencies (Hz)
 #define NOTE_C4  262
 #define NOTE_D4  294
 #define NOTE_E4  330
@@ -25,19 +36,18 @@ int durations[] = {
   4, 4, 2
 };
 
+// Rupert - Created function, plays the melody once
 void setup() {
-  // Play melody once on startup
   for (int i = 0; i < 14; i++) {
     int duration = 1000 / durations[i];
     tone(buzzerPin, melody[i], duration);
 
-    // Small gap between notes so they sound separate
+    // 30% gap so repeated notes stay separate
     delay(duration * 1.3);
     noTone(buzzerPin);
   }
 }
 
+// Rupert - Created function, left empty since the melody only plays once
 void loop() {
-  // Nothing here, plays once on startup
-  // Change to put the for loop here if you want it to repeat
 }
