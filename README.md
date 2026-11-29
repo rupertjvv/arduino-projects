@@ -1,10 +1,8 @@
 # Arduino Projects
 
 Small Arduino UNO R3 sketches I wrote while learning embedded programming, built and tested on a
-home bench. The theme running through them is driving and reading hardware directly: multiplexing
-a display faster than the eye can follow, sampling an analogue signal properly rather than taking
-a single reading, and calibrating against what a sensor actually does rather than its nominal
-range.
+home bench, plus a Python tool that works out the visualiser's `map()` bounds from a serial
+capture.
 
 ## The sketches
 
