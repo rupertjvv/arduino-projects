@@ -15,10 +15,10 @@ far away the sound is. This reads the mic-level-serial stream, takes the same
 Live capture needs pyserial. Replay does not, and neither does anything a
 test touches.
 
-mic-level-serial delays 10 ms per reading, but each line is about five
-characters and 9600 baud only carries a character every ~1 ms, so the real
-period lands nearer 15 ms. It is measured from the timestamps whenever a
-capture has them.
+mic-level-serial waits 10 ms between readings, so the stream carries about
+100 a second. That gives only five or so readings per 50 ms window against the
+hundreds the board takes, so the suggested ceiling comes out a little low. The
+real period is measured from the timestamps whenever a capture has them.
 
 It has these parts:
  - parse_line() and parse_capture() read a saved capture
@@ -73,7 +73,7 @@ def parse_line(line, index, sample_period_ms):
 
 
 # Rupert - Created function, parses every line of a capture and skips anything unreadable
-def parse_capture(lines, sample_period_ms=15.0):
+def parse_capture(lines, sample_period_ms=10.0):
     samples = []
     for line in lines:
         sample = parse_line(line, len(samples), sample_period_ms)
@@ -306,9 +306,9 @@ def main(argv=None):
                         help="save the live capture for later replay")
     parser.add_argument("--window", type=float, default=WINDOW_MS,
                         help="sampling window in ms, matching the sketch (default: 50)")
-    parser.add_argument("--sample-period", type=float, default=15.0,
+    parser.add_argument("--sample-period", type=float, default=10.0,
                         help="assumed ms between readings, for captures without "
-                             "timestamps (default: 15)")
+                             "timestamps (default: 10)")
     parser.add_argument("--quiet", action="store_true",
                         help="skip the live meter")
     args = parser.parse_args(argv)

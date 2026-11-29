@@ -60,10 +60,11 @@ prints a `map()` line to paste back.
 python3 tools/mic_calibrate.py --port /dev/cu.usbmodem1101
 ```
 
-Two things came out of it that the plotter does not show. The noise floor is not zero, so mapping
-from 0 leaves the bottom row permanently lit. And the stream is slower than the 10 ms delay
-suggests, nearer 15 ms once 9600 baud is accounted for, which is why the visualiser samples on the
-board rather than streaming readings to a host.
+One thing came out of it that the plotter does not show: the noise floor is not zero, so mapping
+from 0 leaves the bottom row permanently lit. The stream itself carries about 100 readings a second,
+far too few to follow audio, which is why the visualiser samples on the board rather than streaming
+readings to a host. It also means only five or so readings land in each 50 ms window, against the
+hundreds the board takes, so the suggested ceiling comes out a little low.
 
 Live capture needs `pyserial`. Replay and the tests need neither it nor a board:
 

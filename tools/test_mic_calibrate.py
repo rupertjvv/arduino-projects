@@ -25,9 +25,9 @@ import mic_calibrate as mc
 
 
 # Rupert - Created function, readings like a mic module on a 2.5 V bias, sampled as slowly as the stream
-def sine_capture(amplitude, seconds=2.0, period_ms=15.0, freq_hz=440.0,
+def sine_capture(amplitude, seconds=2.0, period_ms=10.0, freq_hz=440.0,
                  offset=512):
-    # 15 ms is far too slow to resolve a 440 Hz tone, but peak to peak only needs the amplitude
+    # 10 ms is far too slow to resolve a 440 Hz tone, but peak to peak only needs the amplitude
     samples = []
     t_ms = 0.0
     while t_ms < seconds * 1000.0:
@@ -61,6 +61,10 @@ class TestParsing(unittest.TestCase):
         lines = ["500", "garbage", "520", "", "480"]
         samples = mc.parse_capture(lines, sample_period_ms=10.0)
         self.assertEqual([s.value for s in samples], [500, 520, 480])
+        self.assertEqual([s.t_ms for s in samples], [0.0, 10.0, 20.0])
+
+    def test_bare_capture_assumes_the_sketchs_10_ms(self):
+        samples = mc.parse_capture(["500", "520", "480"])
         self.assertEqual([s.t_ms for s in samples], [0.0, 10.0, 20.0])
 
     def test_timestamped_capture_keeps_real_timings(self):
